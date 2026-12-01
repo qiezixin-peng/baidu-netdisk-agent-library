@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Check module syntax
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for f in src/*.mjs scripts/*.mjs; do
+            node --check "$f"
+          done
+      - name: Run tests
+        run: npm test
