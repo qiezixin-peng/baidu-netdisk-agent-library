@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@mary/rar": "npm:@jsr/mary__rar@^0.2.2",
-    "@zip.js/zip.js": "2.25.0",
+    "@zip.js/zip.js": "2.25.1",
     "node-unrar-js": "2.0.2"
   }
 }
