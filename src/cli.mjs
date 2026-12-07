@@ -1,15 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDatabase, serializeArchiveEntry, serializeItem, syncConfiguredSources } from './db.mjs';
 import { importJsonl } from './importer.mjs';
 import { createDownloadJob, createServer, enqueueImportJob } from './server.mjs';
 import { projectRoot } from './paths.mjs';
 import { getAccessToken, getOpenUserInfo, openApiReadiness } from './baidu-open-api.mjs';
 
-const [command = 'help', ...args] = process.argv.slice(2);
-const db = command === 'serve' ? null : openDatabase();
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 function parseSelection(values) {
@@ -53,8 +51,18 @@ function runEgoScript(filename, globals = {}) {
   });
 }
 
-try {
-  if (command === 'init') {
+export async function runCli(argv = process.argv.slice(2), deps = {}) {
+  const [command = 'help', ...args] = argv;
+  const openDb = deps.openDatabase || openDatabase;
+  const syncSources = deps.syncConfiguredSources || syncConfiguredSources;
+  const runImportJsonl = deps.importJsonl || importJsonl;
+  const stdout = deps.stdout || process.stdout;
+  const stderr = deps.stderr || process.stderr;
+  const setExitCode = deps.setExitCode || (code => { process.exitCode = code; });
+  let db = null;
+  try {
+    db = command === 'serve' ? null : openDb();
+    if (command === 'init') {
     const sources = syncConfiguredSources(db);
     console.log(JSON.stringify({ ok: true, sources: sources.length }, null, 2));
   } else if (command === 'auth') {
@@ -246,11 +254,11 @@ try {
     }
   } else if (command === 'import') {
     if (!args[0]) throw new Error('用法：node src/cli.mjs import <jsonl文件>');
-    syncConfiguredSources(db);
-    console.log(JSON.stringify(await importJsonl(db, path.resolve(args[0])), null, 2));
+    syncSources(db);
+    stdout.write(`${JSON.stringify(await runImportJsonl(db, path.resolve(args[0])), null, 2)}\n`);
   } else if (command === 'import-dir') {
     if (!args[0]) throw new Error('用法：node src/cli.mjs import-dir <目录> [文件名前缀]');
-    syncConfiguredSources(db);
+    syncSources(db);
     const directory = path.resolve(args[0]);
     const prefix = args[1] || '';
     const files = fs.readdirSync(directory, { withFileTypes: true })
@@ -258,8 +266,8 @@ try {
       .map(entry => path.join(directory, entry.name))
       .sort((left, right) => left.localeCompare(right, 'zh-CN'));
     const results = [];
-    for (const filename of files) results.push(await importJsonl(db, filename));
-    console.log(JSON.stringify({ ok: true, directory, prefix, files: files.length, results }, null, 2));
+    for (const filename of files) results.push(await runImportJsonl(db, filename));
+    stdout.write(`${JSON.stringify({ ok: true, directory, prefix, files: files.length, results }, null, 2)}\n`);
   } else if (command === 'search') {
     const q = args.join(' ').trim();
     const rows = db.prepare(`SELECT i.*,s.name source_name FROM items i JOIN sources s ON s.id=i.source_id WHERE i.name LIKE ? OR i.path LIKE ? ORDER BY i.is_dir DESC,i.name LIMIT 200`).all(`%${q}%`, `%${q}%`).map(serializeItem);
@@ -314,6 +322,21 @@ try {
   } else {
     console.log('Agent 命令：doctor | auth | fast-auth [--force] | fast-status | account-status | account-switch | account-bind | add-share <链接或整段分享文字> [提取码] | job <ID> | job-resume <ID> | jobs | wait <ID> [秒] | search <关键词> | inspect item:<ID> entry:<ID> | preview-run <任务ID> | preview-clean <任务ID> | plan item:<ID> entry:<ID> | download item:<ID> entry:<ID> | download-run <任务ID> | download-jobs');
   }
-} finally {
-  db?.close();
+  return 0;
+  } catch (error) {
+    stderr.write(`${error?.message || String(error)}\n`);
+    setExitCode(1);
+    return 1;
+  } finally {
+    db?.close();
+  }
+}
+
+const isDirectExecution = Boolean(
+  process.argv[1] &&
+  path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase()
+);
+
+if (isDirectExecution) {
+  await runCli();
 }
