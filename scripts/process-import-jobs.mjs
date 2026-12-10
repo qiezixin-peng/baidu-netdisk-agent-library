@@ -2,14 +2,16 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { openDatabase } from '../src/db.mjs';
 import { importJsonl } from '../src/importer.mjs';
 import { openApiReadiness } from '../src/baidu-open-api.mjs';
+import { getWorkspaceRoot } from '../src/paths.mjs';
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
+const workspaceRoot = getWorkspaceRoot();
 const tempRoot = 'D:/三喜/临时文件';
 let savedBrowserSession = null;
-try { savedBrowserSession = JSON.parse(fs.readFileSync(path.join(projectRoot, 'data', 'runtime', 'browser-session.json'), 'utf8')); } catch {}
+try { savedBrowserSession = JSON.parse(fs.readFileSync(path.join(workspaceRoot, 'data', 'runtime', 'browser-session.json'), 'utf8')); } catch {}
 const taskSpaceId = Number(process.env.BAIDU_TASK_SPACE_ID || savedBrowserSession?.spaceId || 32);
 const pageLabel = process.env.BAIDU_IMPORT_PAGE || process.argv[2] || savedBrowserSession?.pageLabel || 'p6';
 const db = openDatabase();
@@ -19,9 +21,16 @@ function updateJob(id, status, stage, progress, message = '') {
     .run(status, stage, progress, message, new Date().toISOString(), id);
 }
 
+function resolveEgoScriptUrl(scriptName) {
+  const workspaceScript = path.join(workspaceRoot, 'scripts', scriptName);
+  return fs.existsSync(workspaceScript)
+    ? pathToFileURL(workspaceScript).href
+    : new URL(`./${scriptName}`, import.meta.url).href;
+}
+
 function runEgo(source, onEvent = null) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ego-browser', ['nodejs'], { cwd: projectRoot, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn('ego-browser', ['nodejs'], { cwd: workspaceRoot, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let pendingLine = '';
@@ -78,7 +87,7 @@ globalThis.BAIDU_MATERIAL_SPACE_ID=${JSON.stringify(taskSpaceId)};
 globalThis.BAIDU_SCAN_PAGE_LABEL=${JSON.stringify(pageLabel)};
 globalThis.BAIDU_FAST_SOURCE=${JSON.stringify(sourceSpec)};
 globalThis.BAIDU_FAST_JOB_ID=${job.id};
-await import('file:///D:/三喜/Agent工具/百度网盘物料库/scripts/ego-fast-index.mjs');
+await import(${JSON.stringify(resolveEgoScriptUrl('ego-fast-index.mjs'))});
 `;
     try {
       await runEgo(fastRunner, async event => {
@@ -113,7 +122,7 @@ globalThis.BAIDU_SCAN_SOURCES=${JSON.stringify([sourceSpec])};
 globalThis.BAIDU_SCAN_SOURCE_IDS=[${source.id}];
 globalThis.BAIDU_SCAN_STATE_DIR=${JSON.stringify(taskDir.replaceAll('\\', '/'))};
 globalThis.BAIDU_SCAN_CONCURRENCY=24;
-await import('file:///D:/三喜/Agent工具/百度网盘物料库/scripts/ego-export.mjs');
+await import(${JSON.stringify(resolveEgoScriptUrl('ego-export.mjs'))});
 `;
   await runEgo(folderRunner, async event => {
     if (Number(event.source) === Number(source.id) && event.exported === true && event.filename) folderExport = event;
@@ -133,7 +142,7 @@ await import('file:///D:/三喜/Agent工具/百度网盘物料库/scripts/ego-ex
   if (folderExport.complete !== true) throw new Error(folderExport.items === 0 ? 'empty_scan_unverified' : '目录扫描未完整结束');
   }
   const sourceFile = fastSucceeded
-    ? path.join(projectRoot, 'data', 'import', `source-${source.id}.jsonl`)
+    ? path.join(workspaceRoot, 'data', 'import', `source-${source.id}.jsonl`)
     : folderExport.filename;
   if (!fs.existsSync(sourceFile)) throw new Error('目录扫描未生成导入文件');
   if (!imported) imported = await importJsonl(db, sourceFile);
@@ -156,7 +165,7 @@ globalThis.BAIDU_ARCHIVE_SOURCE_IDS=[${source.id}];
 globalThis.BAIDU_ARCHIVE_TEMP_ROOT=${JSON.stringify(`/Agent自动导入_${job.id}`)};
 globalThis.BAIDU_ARCHIVE_BATCH_SIZE=24;
 globalThis.BAIDU_ARCHIVE_CONCURRENCY=12;
-await import('file:///D:/三喜/Agent工具/百度网盘物料库/scripts/ego-index-zip-via-transfer.mjs');
+await import(${JSON.stringify(resolveEgoScriptUrl('ego-index-zip-via-transfer.mjs'))});
 `;
     let processedArchives = 0;
     const importedArchiveIds = new Set();
@@ -172,7 +181,7 @@ await import('file:///D:/三喜/Agent工具/百度网盘物料库/scripts/ego-in
         `普通目录已可使用；压缩包已索引 ${processedArchives}/${archives.length}`);
     });
     for (const archive of archives) {
-      const filename = path.join(projectRoot, 'data', 'import', `archive-${archive.item_id}.jsonl`);
+      const filename = path.join(workspaceRoot, 'data', 'import', `archive-${archive.item_id}.jsonl`);
       if (!importedArchiveIds.has(archive.item_id) && fs.existsSync(filename)) await importJsonl(db, filename);
     }
   }

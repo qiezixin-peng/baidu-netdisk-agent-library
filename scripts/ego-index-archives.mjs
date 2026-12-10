@@ -1,9 +1,10 @@
 // 由 ego-browser nodejs 运行。读取 archive-queue.json，递归索引压缩包目录，不下载压缩包。
 const fs = await import('node:fs/promises');
 const path = await import('node:path');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
-const queueFile = globalThis.BAIDU_ARCHIVE_QUEUE || `${projectRoot}/data/runtime/archive-queue.json`;
+const workspaceRoot = getWorkspaceRoot();
+const queueFile = globalThis.BAIDU_ARCHIVE_QUEUE || path.join(workspaceRoot, 'data', 'runtime', 'archive-queue.json');
 const queue = JSON.parse(await fs.readFile(queueFile, 'utf8'));
 const selectedSources = new Set(globalThis.BAIDU_ARCHIVE_SOURCE_IDS || queue.archives.map(x => x.source_id));
 const selectedItems = new Set(globalThis.BAIDU_ARCHIVE_ITEM_IDS || queue.archives.map(x => x.item_id));
@@ -119,7 +120,7 @@ async function scanArchive(item, share) {
 }
 
 async function writeResult(item, meta, entries = []) {
-  const filename = `${projectRoot}/data/import/archive-${item.item_id}.jsonl`;
+  const filename = path.join(workspaceRoot, 'data', 'import', `archive-${item.item_id}.jsonl`);
   await fs.mkdir(path.dirname(filename), { recursive: true });
   await fs.writeFile(filename, [JSON.stringify({
     type: 'archive', item_id: item.item_id, provider: 'baidu_zipfile', replace_entries: meta.status === 'complete',

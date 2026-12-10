@@ -1,8 +1,9 @@
 // 由 ego-browser nodejs 运行：无需开放平台应用，按超限目录自适应拆分转存，再用登录态递归搜索快速建立近完整索引。
 const fs = await import('node:fs/promises');
 const path = await import('node:path');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
+const workspaceRoot = getWorkspaceRoot();
 const source = globalThis.BAIDU_FAST_SOURCE;
 if (!source?.id || !source?.url) throw new Error('缺少 BAIDU_FAST_SOURCE');
 const jobId = Number(globalThis.BAIDU_FAST_JOB_ID || Date.now());
@@ -180,7 +181,7 @@ try {
       directory = parentOf(directory);
     }
   }
-  const filename = globalThis.BAIDU_FAST_OUTPUT || `${projectRoot}/data/import/source-${source.id}.jsonl`;
+  const filename = globalThis.BAIDU_FAST_OUTPUT || path.join(workspaceRoot, 'data', 'import', `source-${source.id}.jsonl`);
   const meta = { type: 'source', source_id: source.id, name: source.name || share.rootName, root_name: share.rootName,
     scanned_at: new Date().toISOString(), complete: false, provider: 'baidu_recursive_search', transfer_calls: transferCalls,
     coverage: 'files_with_extension_and_derived_directories', skipped_transfers: skippedTransfers };

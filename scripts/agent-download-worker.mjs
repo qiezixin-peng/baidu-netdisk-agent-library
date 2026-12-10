@@ -5,15 +5,17 @@ const path = await import('node:path');
 const { spawn } = await import('node:child_process');
 const { Readable } = await import('node:stream');
 const { pipeline } = await import('node:stream/promises');
+const { fileURLToPath } = await import('node:url');
 const { DatabaseSync } = await import('node:sqlite');
-const { HttpRangeReader, ZipReader } = await import('file:///D:/三喜/Agent工具/百度网盘物料库/node_modules/@zip.js/zip.js/index.js');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
+const { HttpRangeReader, ZipReader } = await import(new URL('../node_modules/@zip.js/zip.js/index.js', import.meta.url).href);
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
-const databasePath = `${projectRoot}/data/library.sqlite`;
-const sessionFile = `${projectRoot}/data/runtime/browser-session.json`;
+const workspaceRoot = getWorkspaceRoot();
+const databasePath = path.join(workspaceRoot, 'data', 'library.sqlite');
+const sessionFile = path.join(workspaceRoot, 'data', 'runtime', 'browser-session.json');
 const downloadRoot = 'D:/三喜/下载的物料';
 const workspaceTemp = path.resolve('D:/三喜/临时文件');
-const pcsExecutable = `${projectRoot}/tools/BaiduPCS-Go/BaiduPCS-Go-v4.0.2-windows-x64/BaiduPCS-Go.exe`;
+const pcsExecutable = path.join(workspaceRoot, 'tools', 'BaiduPCS-Go', 'BaiduPCS-Go-v4.0.2-windows-x64', 'BaiduPCS-Go.exe');
 const requestedJobId = Number(globalThis.BAIDU_DOWNLOAD_JOB_ID || 0);
 const previewMaxBytes = 256 * 1024 * 1024;
 
@@ -204,7 +206,11 @@ async function extractRar(archiveFile, selections, baseOutput, taskTemp) {
     outputRoot: baseOutput,
     selections: selections.map(selection => ({ id: selection.job_entry_id, internalPath: selection.internal_path, isDir: selection.is_dir })),
   }), 'utf8');
-  const result = await runProcess(process.execPath, [`${projectRoot}/scripts/extract-rar.mjs`, configFile], { cwd: projectRoot });
+  const candidateScript = path.join(workspaceRoot, 'scripts', 'extract-rar.mjs');
+  const extractRarScript = fsSync.existsSync(candidateScript)
+    ? candidateScript
+    : fileURLToPath(new URL('./extract-rar.mjs', import.meta.url));
+  const result = await runProcess(process.execPath, [extractRarScript, configFile], { cwd: workspaceRoot });
   const parsed = JSON.parse(result.stdout.split(/\r?\n/).filter(line => line.trim().startsWith('{')).at(-1));
   for (const output of parsed.outputs) updateEntry(output.id, 'complete', output.outputPath);
 }

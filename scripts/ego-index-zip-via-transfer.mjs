@@ -1,11 +1,17 @@
 // 由 ego-browser nodejs 运行。临时转存 ZIP 后仅用 HTTP Range 读取中央目录，不下载整包。
 const fs = await import('node:fs/promises');
 const path = await import('node:path');
-const { HttpRangeReader, ZipReader } = await import('file:///D:/三喜/Agent工具/百度网盘物料库/node_modules/@zip.js/zip.js/index.js');
-const { walkRar3Archive, walkRar5Archive } = await import('file:///D:/三喜/Agent工具/百度网盘物料库/node_modules/@mary/rar/lib/mod.js');
+const { pathToFileURL } = await import('node:url');
+const envWorkspace = process.env.BAIDU_MATERIAL_WORKSPACE?.trim();
+const baseUrl = (!import.meta.url.startsWith('file:') || import.meta.url.endsWith(']')) && envWorkspace
+  ? pathToFileURL(path.join(path.resolve(envWorkspace), 'scripts', 'ego-index-zip-via-transfer.mjs')).href
+  : import.meta.url;
+const { getWorkspaceRoot } = await import(new URL('../src/paths.mjs', baseUrl).href);
+const { HttpRangeReader, ZipReader } = await import(new URL('../node_modules/@zip.js/zip.js/index.js', baseUrl).href);
+const { walkRar3Archive, walkRar5Archive } = await import(new URL('../node_modules/@mary/rar/lib/mod.js', baseUrl).href);
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
-const queueFile = globalThis.BAIDU_ARCHIVE_QUEUE || `${projectRoot}/data/runtime/archive-queue.json`;
+const workspaceRoot = getWorkspaceRoot();
+const queueFile = globalThis.BAIDU_ARCHIVE_QUEUE || path.join(workspaceRoot, 'data', 'runtime', 'archive-queue.json');
 const queue = JSON.parse(await fs.readFile(queueFile, 'utf8'));
 const selectedSources = new Set(globalThis.BAIDU_ARCHIVE_SOURCE_IDS || queue.archives.map(value => value.source_id));
 const selectedItems = new Set(globalThis.BAIDU_ARCHIVE_ITEM_IDS || queue.archives.map(value => value.item_id));
@@ -36,7 +42,7 @@ function normalizeEntry(filename, directory) {
 }
 
 async function writeResult(item, meta, entries = []) {
-  const filename = `${projectRoot}/data/import/archive-${item.item_id}.jsonl`;
+  const filename = path.join(workspaceRoot, 'data', 'import', `archive-${item.item_id}.jsonl`);
   await fs.mkdir(path.dirname(filename), { recursive: true });
   const records = [JSON.stringify({
     type: 'archive',
@@ -290,7 +296,7 @@ async function mapLimit(values, limit, worker) {
 async function isAlreadyComplete(item) {
   if (globalThis.BAIDU_ARCHIVE_FORCE === true) return false;
   try {
-    const content = await fs.readFile(`${projectRoot}/data/import/archive-${item.item_id}.jsonl`, 'utf8');
+    const content = await fs.readFile(path.join(workspaceRoot, 'data', 'import', `archive-${item.item_id}.jsonl`), 'utf8');
     const firstLine = content.split(/\r?\n/, 1)[0];
     const meta = JSON.parse(firstLine);
     return meta.status === 'complete' && meta.provider === `baidu_transfer_${item.extension}_range`;
