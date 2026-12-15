@@ -9,7 +9,15 @@ import { openApiReadiness } from '../src/baidu-open-api.mjs';
 import { getWorkspaceRoot } from '../src/paths.mjs';
 
 const workspaceRoot = getWorkspaceRoot();
-const tempRoot = 'D:/三喜/临时文件';
+const tempRoot = process.env.BAIDU_TEMP_ROOT?.trim() || 'D:/三喜/临时文件';
+const egoCommand = process.env.BAIDU_EGO_BROWSER_BIN?.trim() || 'ego-browser';
+const egoArgs = (() => {
+  const raw = process.env.BAIDU_EGO_BROWSER_ARGS?.trim();
+  if (!raw) return ['nodejs'];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('BAIDU_EGO_BROWSER_ARGS 必须是 JSON 数组');
+  return parsed.map(String);
+})();
 let savedBrowserSession = null;
 try { savedBrowserSession = JSON.parse(fs.readFileSync(path.join(workspaceRoot, 'data', 'runtime', 'browser-session.json'), 'utf8')); } catch {}
 const taskSpaceId = Number(process.env.BAIDU_TASK_SPACE_ID || savedBrowserSession?.spaceId || 32);
@@ -30,7 +38,7 @@ function resolveEgoScriptUrl(scriptName) {
 
 function runEgo(source, onEvent = null) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ego-browser', ['nodejs'], { cwd: workspaceRoot, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(egoCommand, egoArgs, { cwd: workspaceRoot, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let pendingLine = '';
@@ -146,6 +154,9 @@ await import(${JSON.stringify(resolveEgoScriptUrl('ego-export.mjs'))});
     : folderExport.filename;
   if (!fs.existsSync(sourceFile)) throw new Error('目录扫描未生成导入文件');
   if (!imported) imported = await importJsonl(db, sourceFile);
+  if (imported.complete !== true) {
+    throw new Error(imported.imported === 0 ? 'empty_scan_unverified' : '目录扫描未完整结束');
+  }
   updateJob(job.id, 'running', 'scanning_archives', 65,
     `${fastSucceeded ? '快速目录' : '目录'}已导入 ${imported.imported} 项，正在读取压缩包内部`);
 
