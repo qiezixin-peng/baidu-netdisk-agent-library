@@ -37,9 +37,17 @@ function startImportWorker() {
 
 function runEgoScript(filename, globals = {}) {
   return new Promise((resolve, reject) => {
+    const egoCommand = process.env.BAIDU_EGO_BROWSER_BIN?.trim() || 'ego-browser';
+    const egoBaseArgs = (() => {
+      const raw = process.env.BAIDU_EGO_BROWSER_ARGS?.trim();
+      if (!raw) return ['nodejs'];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('BAIDU_EGO_BROWSER_ARGS 必须是 JSON 数组');
+      return parsed.map(String);
+    })();
     const moduleUrl = pathToFileURL(filename).href;
     const assignments = Object.entries(globals).map(([key, value]) => `globalThis[${JSON.stringify(key)}]=${JSON.stringify(value)};`).join('');
-    const child = spawn('ego-browser', ['nodejs', '-e', `${assignments}await import(${JSON.stringify(moduleUrl)})`], {
+    const child = spawn(egoCommand, [...egoBaseArgs, '-e', `${assignments}await import(${JSON.stringify(moduleUrl)})`], {
       cwd: projectRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -51,8 +59,30 @@ function runEgoScript(filename, globals = {}) {
   });
 }
 
+/**
+ * Parse raw CLI arguments into command, remaining arguments, and help flag.
+ * @internal
+ * @param {string[]} [argv]
+ * @returns {{ command: string, args: string[], help: boolean }}
+ */
+export function parseCliArgs(argv = process.argv.slice(2)) {
+  const tokens = Array.isArray(argv) ? argv.map(String) : [];
+  if (tokens.length === 0) {
+    return { command: 'help', args: [], help: true };
+  }
+  const [first, ...rest] = tokens;
+  if (first === 'help' || first === '-h' || first === '--help') {
+    return { command: 'help', args: rest, help: true };
+  }
+  return {
+    command: first || 'help',
+    args: rest,
+    help: rest.includes('-h') || rest.includes('--help'),
+  };
+}
+
 export async function runCli(argv = process.argv.slice(2), deps = {}) {
-  const [command = 'help', ...args] = argv;
+  const { command, args } = parseCliArgs(argv);
   const openDb = deps.openDatabase || openDatabase;
   const syncSources = deps.syncConfiguredSources || syncConfiguredSources;
   const runImportJsonl = deps.importJsonl || importJsonl;
