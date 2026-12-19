@@ -1,8 +1,10 @@
 // 由 ego-browser nodejs 运行。仅在用户明确要求换号时注销网页会话，并停在百度官方二维码页面。
 const fs = await import('node:fs/promises');
+const path = await import('node:path');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
-const sessionFile = `${projectRoot}/data/runtime/browser-session.json`;
+const workspaceRoot = getWorkspaceRoot();
+const sessionFile = path.join(workspaceRoot, 'data', 'runtime', 'browser-session.json');
 let saved = null;
 try { saved = JSON.parse(await fs.readFile(sessionFile, 'utf8')); } catch {}
 
@@ -32,7 +34,7 @@ catch (error) { if (!String(error).includes('navigation committed')) throw error
 await page.waitForTimeout(1500);
 if (!/passport\.baidu\.com/.test(await page.url())) await page.goto(login, { timeout: 30000 });
 
-await fs.mkdir(`${projectRoot}/data/runtime`, { recursive: true });
+await fs.mkdir(path.dirname(sessionFile), { recursive: true });
 await fs.writeFile(sessionFile, JSON.stringify({
   spaceId: task.spaceId,
   pageLabel: page.label,

@@ -1,6 +1,10 @@
 // 由 ego-browser nodejs 运行。用户只需在百度官方页面扫码，授权确认由 Agent 完成。
 const fs = await import('node:fs/promises');
-const { buildAuthorizeUrl, exchangeAuthorizationCode, getAccessToken, openApiReadiness, readOpenConfig } = await import('file:///D:/三喜/Agent工具/百度网盘物料库/src/baidu-open-api.mjs');
+const path = await import('node:path');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
+const { buildAuthorizeUrl, exchangeAuthorizationCode, getAccessToken, openApiReadiness, readOpenConfig } = await import('../src/baidu-open-api.mjs');
+
+const workspaceRoot = getWorkspaceRoot();
 
 const config = readOpenConfig();
 const readiness = openApiReadiness();
@@ -20,7 +24,7 @@ if (!readiness.configured) {
     } catch {}
   }
   let saved = null;
-  try { saved = JSON.parse(await fs.readFile('D:/三喜/Agent工具/百度网盘物料库/data/runtime/browser-session.json', 'utf8')); } catch {}
+  try { saved = JSON.parse(await fs.readFile(path.join(workspaceRoot, 'data', 'runtime', 'browser-session.json'), 'utf8')); } catch {}
   const requestedSpace = globalThis.BAIDU_MATERIAL_SPACE_ID || saved?.spaceId || null;
   const entry = requestedSpace == null ? null : (await listTaskSpaces()).find(space => space.id === Number(requestedSpace));
   const task = !entry

@@ -1,9 +1,10 @@
 // 由 ego-browser nodejs 运行：分享内容服务端转存后，通过官方 listall 一次递归导出。
 const fs = await import('node:fs/promises');
 const path = await import('node:path');
-const { getAccessToken, listAllRecursive, mapListAllRecord, readOpenConfig } = await import('file:///D:/三喜/Agent工具/百度网盘物料库/src/baidu-open-api.mjs');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
+const { getAccessToken, listAllRecursive, mapListAllRecord, readOpenConfig } = await import('../src/baidu-open-api.mjs');
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
+const workspaceRoot = getWorkspaceRoot();
 const source = globalThis.BAIDU_FAST_SOURCE;
 if (!source?.id || !source?.url) throw new Error('缺少 BAIDU_FAST_SOURCE');
 const jobId = Number(globalThis.BAIDU_FAST_JOB_ID || Date.now());
@@ -113,7 +114,7 @@ if (!accessToken || !config.appName) {
     const items = result.records.map(raw => mapListAllRecord(raw, {
       sourceId: source.id, tempRoot, sourceUrl: source.url,
     })).filter(item => item.path !== '/');
-    const filename = `${projectRoot}/data/import/source-${source.id}.jsonl`;
+    const filename = path.join(workspaceRoot, 'data', 'import', `source-${source.id}.jsonl`);
     const meta = {
       type: 'source', source_id: source.id, name: source.name || rootName || `百度分享 ${source.id}`,
       root_name: rootName, scanned_at: new Date().toISOString(), complete: true,

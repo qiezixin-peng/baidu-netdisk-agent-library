@@ -1,10 +1,61 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { extensionOf } from './db.mjs';
 
+function assertPositiveInteger(value, field) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    throw new Error(`字段 ${field} 必须是正整数`);
+  }
+}
+
+function assertNonEmptyString(value, field) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`字段 ${field} 必须是非空字符串`);
+  }
+}
+
+function assertOptionalNonNegativeNumber(value, field) {
+  if (value !== undefined && value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+    throw new Error(`字段 ${field} 必须是非负数字`);
+  }
+}
+
+/**
+ * 校验单行 JSONL 记录的类型与必填字段结构。
+ */
+export function validateJsonlRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('JSONL 记录必须是对象');
+  }
+  assertNonEmptyString(value.type, 'type');
+  switch (value.type) {
+    case 'source':
+      assertPositiveInteger(value.source_id, 'source_id');
+      return;
+    case 'archive':
+      assertPositiveInteger(value.item_id, 'item_id');
+      return;
+    case 'archive_entry':
+      assertPositiveInteger(value.item_id, 'item_id');
+      assertNonEmptyString(value.internal_path, 'internal_path');
+      assertNonEmptyString(value.parent_internal_path, 'parent_internal_path');
+      assertNonEmptyString(value.name, 'name');
+      assertOptionalNonNegativeNumber(value.size, 'size');
+      return;
+    case 'item':
+      assertPositiveInteger(value.source_id, 'source_id');
+      assertNonEmptyString(value.path, 'path');
+      assertNonEmptyString(value.parent_path, 'parent_path');
+      assertNonEmptyString(value.name, 'name');
+      assertOptionalNonNegativeNumber(value.size, 'size');
+      return;
+    default:
+      throw new Error(`不支持的记录类型 type=${value.type}`);
+  }
+}
+
 export async function importJsonl(db, filename) {
-  const input = fs.createReadStream(filename, { encoding: 'utf8' });
-  const lines = readline.createInterface({ input, crlfDelay: Infinity });
   const upsertItem = db.prepare(`
     INSERT INTO items(source_id,fs_id,path,parent_path,name,is_dir,size,server_mtime,category,md5,extension,open_url)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
@@ -33,11 +84,25 @@ export async function importJsonl(db, filename) {
   let archiveMeta = null;
   let count = 0;
   let archiveEntries = 0;
-  db.exec('BEGIN');
+  let lineNumber = 0;
+  let inTransaction = false;
+  let input = null;
+  let lines = null;
   try {
+    input = fs.createReadStream(filename, { encoding: 'utf8' });
+    lines = readline.createInterface({ input, crlfDelay: Infinity });
+    db.exec('BEGIN');
+    inTransaction = true;
     for await (const raw of lines) {
+      lineNumber += 1;
       if (!raw.trim()) continue;
-      const value = JSON.parse(raw);
+      let value;
+      try {
+        value = JSON.parse(raw);
+        validateJsonlRecord(value);
+      } catch (error) {
+        throw new Error(`JSONL 第 ${lineNumber} 行无效 (${path.basename(filename)}): ${error.message}`, { cause: error });
+      }
       if (value.type === 'source') {
         sourceMeta = value;
         continue;
@@ -59,7 +124,6 @@ export async function importJsonl(db, filename) {
         archiveEntries += 1;
         continue;
       }
-      if (value.type !== 'item') continue;
       const isDir = value.is_dir ? 1 : 0;
       upsertItem.run(
         value.source_id, String(value.fs_id || ''), value.path, value.parent_path,
@@ -89,9 +153,13 @@ export async function importJsonl(db, filename) {
     }
     if (!sourceMeta?.source_id && !archiveMeta?.item_id) throw new Error('导入文件缺少 source 或 archive 元数据');
     db.exec('COMMIT');
+    inTransaction = false;
   } catch (error) {
-    db.exec('ROLLBACK');
+    if (inTransaction) db.exec('ROLLBACK');
     throw error;
+  } finally {
+    lines?.close();
+    input?.destroy?.();
   }
   return {
     sourceId: sourceMeta?.source_id || null,

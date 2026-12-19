@@ -1,8 +1,10 @@
 // 由 ego-browser nodejs 运行。唯一允许用户介入的步骤是百度官方扫码登录。
 const fs = await import('node:fs/promises');
+const path = await import('node:path');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
-const sessionFile = `${projectRoot}/data/runtime/browser-session.json`;
+const workspaceRoot = getWorkspaceRoot();
+const sessionFile = path.join(workspaceRoot, 'data', 'runtime', 'browser-session.json');
 let saved = null;
 try { saved = JSON.parse(await fs.readFile(sessionFile, 'utf8')); } catch {}
 
@@ -42,7 +44,7 @@ const auth = await page.evaluate(() => {
   };
 });
 
-await fs.mkdir(`${projectRoot}/data/runtime`, { recursive: true });
+await fs.mkdir(path.dirname(sessionFile), { recursive: true });
 await fs.writeFile(sessionFile, JSON.stringify({
   spaceId: task.spaceId,
   pageLabel: page.label,
