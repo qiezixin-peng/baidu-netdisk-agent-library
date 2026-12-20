@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { URL } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { openDatabase, serializeArchiveEntry, serializeItem, syncConfiguredSources } from './db.mjs';
 import { projectRoot, publicDir } from './paths.mjs';
 
@@ -120,17 +120,25 @@ export function createDownloadJob(db, input = {}) {
       : '下载任务已保存；Agent 将自动下载普通文件并定点提取压缩包内部文件。' };
 }
 
-export function createServer({ port = 3210, host = '127.0.0.1' } = {}) {
-  const db = openDatabase();
-  syncConfiguredSources(db);
+export function createServer({
+  port = 3210,
+  host = '127.0.0.1',
+  db: providedDb = null,
+  publicDir: providedPublicDir = publicDir,
+  startImportWorker: providedStartImportWorker = null,
+} = {}) {
+  const ownsDb = !providedDb;
+  const db = providedDb || openDatabase();
+  if (ownsDb) syncConfiguredSources(db);
+  const resolvedPublicDir = path.resolve(providedPublicDir);
   let importWorker = null;
-  const startImportWorker = () => {
+  const startImportWorker = providedStartImportWorker || (() => {
     if (importWorker) return;
     const script = path.join(projectRoot, 'scripts', 'process-import-jobs.mjs');
     importWorker = spawn(process.execPath, [script], { cwd: projectRoot, windowsHide: true, stdio: 'ignore' });
     importWorker.on('close', () => { importWorker = null; });
     importWorker.on('error', () => { importWorker = null; });
-  };
+  });
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || `${host}:${port}`}`);
@@ -297,8 +305,8 @@ export function createServer({ port = 3210, host = '127.0.0.1' } = {}) {
         return json(res, 200, { mode, officialUrl, note: mode === 'qr' ? '请在百度官方页面扫码登录' : '请在百度官方页面选择手机号验证码登录' });
       }
       const requested = url.pathname === '/' ? '/index.html' : url.pathname;
-      const filename = path.resolve(publicDir, `.${requested}`);
-      if (!filename.startsWith(publicDir) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
+      const filename = path.resolve(resolvedPublicDir, `.${requested}`);
+      if (!filename.startsWith(resolvedPublicDir) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
         return json(res, 404, { error: 'not_found' });
       }
       res.writeHead(200, { 'content-type': mimeTypes[path.extname(filename)] || 'application/octet-stream' });
@@ -308,11 +316,74 @@ export function createServer({ port = 3210, host = '127.0.0.1' } = {}) {
       json(res, clientErrors.has(error.message) || error instanceof SyntaxError ? 400 : 500, { error: error.message });
     }
   });
-  server.on('close', () => db.close());
-  return { server, listen: () => new Promise(resolve => server.listen(port, host, () => resolve({ host, port }))) };
+  server.on('close', () => {
+    if (ownsDb) db.close();
+  });
+  const listen = () => new Promise((resolve, reject) => {
+    const onError = error => reject(error);
+    server.once('error', onError);
+    server.listen(port, host, () => {
+      server.off('error', onError);
+      const address = server.address();
+      const resolvedPort = typeof address === 'object' && address ? address.port : port;
+      resolve({ host, port: resolvedPort });
+    });
+  });
+  const close = () => new Promise((resolve, reject) => {
+    if (!server.listening) {
+      if (ownsDb) db.close();
+      resolve();
+      return;
+    }
+    server.closeIdleConnections?.();
+    server.closeAllConnections?.();
+    server.close(error => (error ? reject(error) : resolve()));
+  });
+  return { server, listen, stop: close };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.slice(1))) {
-  const app = createServer();
-  app.listen().then(({ host, port }) => console.log(`百度网盘物料库：http://${host}:${port}`));
+let activeApp = null;
+
+/**
+ * Start the HTTP server with optional port, host, and dependency overrides.
+ */
+export async function start(options = {}) {
+  if (activeApp) {
+    throw new Error('server_already_started');
+  }
+  const app = createServer(options);
+  app.server.once('close', () => {
+    if (activeApp === app) activeApp = null;
+  });
+  try {
+    const info = await app.listen();
+    activeApp = app;
+    return { ...app, ...info };
+  } catch (error) {
+    await app.stop().catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Stop the active HTTP server or a specific server instance returned by start().
+ */
+export async function stop(target = activeApp) {
+  if (!target) return;
+  try {
+    await target.stop();
+  } finally {
+    if (target === activeApp || target?.server === activeApp?.server) {
+      activeApp = null;
+    }
+  }
+}
+
+const isDirectExecution = Boolean(
+  process.argv[1] &&
+  path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase()
+);
+
+if (isDirectExecution) {
+  start().then(({ host, port }) => console.log(`百度网盘物料库：http://${host}:${port}`));
 }
