@@ -2,9 +2,10 @@
 // 可由包装脚本设置：globalThis.BAIDU_MATERIAL_SPACE_ID、BAIDU_SCAN_SOURCE_IDS、BAIDU_SCAN_MAX_DIRS。
 const fs = await import('node:fs/promises');
 const path = await import('node:path');
+const { getWorkspaceRoot } = await import('../src/paths.mjs');
 
-const projectRoot = 'D:/三喜/Agent工具/百度网盘物料库';
-const sources = globalThis.BAIDU_SCAN_SOURCES || JSON.parse(await fs.readFile(`${projectRoot}/config/sources.json`, 'utf8'));
+const workspaceRoot = getWorkspaceRoot();
+const sources = globalThis.BAIDU_SCAN_SOURCES || JSON.parse(await fs.readFile(path.join(workspaceRoot, 'config', 'sources.json'), 'utf8'));
 const selectedIds = new Set(globalThis.BAIDU_SCAN_SOURCE_IDS || sources.map(x => x.id));
 const maxDirs = Number(globalThis.BAIDU_SCAN_MAX_DIRS || 0);
 const concurrency = Math.max(1, Math.min(32, Number(globalThis.BAIDU_SCAN_CONCURRENCY || 16)));
@@ -247,7 +248,7 @@ async function scanSource(source) {
     processed_dirs: processedDirs, remaining_dirs: queue.length,
     error: complete && !verifiedComplete ? 'empty_scan_unverified' : null,
   };
-  const filename = `${projectRoot}/data/import/source-${source.id}.jsonl`;
+  const filename = path.join(workspaceRoot, 'data', 'import', `source-${source.id}.jsonl`);
   await fs.mkdir(path.dirname(filename), { recursive: true });
   await fs.writeFile(filename, [JSON.stringify(meta), ...items.map(x => JSON.stringify(x))].join('\n') + '\n', 'utf8');
   if (verifiedComplete) await fs.rm(stateFile, { force: true });
